@@ -21,7 +21,6 @@
       --emerald-glow: rgba(34, 197, 94, 0.4);
       --crimson: #ef4444;
       --crimson-glow: rgba(239, 68, 68, 0.35);
-      --sky: #38bdf8;
       --radius-deck: 18px;
       --radius-panel: 13px;
       --radius-key: 9px;
@@ -82,7 +81,6 @@
       position: relative;
     }
 
-    /* Corner hardware rivets */
     .tactile-panel::before {
       content: "";
       position: absolute;
@@ -131,7 +129,6 @@
       color: var(--ink-dim);
     }
 
-    /* Jewelled / LED status indicator */
     .led-housing {
       display: inline-flex;
       align-items: center;
@@ -200,7 +197,6 @@
       }
     }
 
-    /* Recessed inputs */
     .conn-row {
       display: grid;
       grid-template-columns: 1fr 1fr auto auto;
@@ -245,7 +241,6 @@
       color: var(--ink-muted);
     }
 
-    /* Tactile push-buttons */
     .key-btn {
       display: inline-flex;
       align-items: center;
@@ -306,7 +301,6 @@
       font-size: 0.8rem;
     }
 
-    /* Recessed LCD / readout boxes */
     .lcd-box {
       margin-top: 12px;
       padding: 10px 13px;
@@ -323,17 +317,9 @@
       display: block;
     }
 
-    .lcd-box.ok {
-      color: #86efac;
-    }
-
-    .lcd-box.err {
-      color: #fca5a5;
-    }
-
-    .lcd-box.info {
-      color: #fde68a;
-    }
+    .lcd-box.ok { color: #86efac; }
+    .lcd-box.err { color: #fca5a5; }
+    .lcd-box.info { color: #fde68a; }
 
     .coord-grid {
       display: grid;
@@ -373,7 +359,6 @@
       gap: 10px;
     }
 
-    /* File Manager list */
     .file-well {
       margin-top: 12px;
       max-height: 340px;
@@ -437,7 +422,6 @@
       text-decoration: none;
     }
 
-    /* Quick Action physical keys */
     .action-keys {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
@@ -474,13 +458,8 @@
       cursor: not-allowed;
     }
 
-    .pad-key.rec-start {
-      border-bottom: 3px solid #22c55e;
-    }
-
-    .pad-key.rec-stop {
-      border-bottom: 3px solid #ef4444;
-    }
+    .pad-key.rec-start { border-bottom: 3px solid #22c55e; }
+    .pad-key.rec-stop { border-bottom: 3px solid #ef4444; }
 
     .pad-top {
       width: 100%;
@@ -500,15 +479,8 @@
       color: var(--ink-dim);
     }
 
-    .pad-title {
-      font-size: 0.9rem;
-      font-weight: 700;
-    }
-
-    .pad-desc {
-      font-size: 0.76rem;
-      color: var(--ink-dim);
-    }
+    .pad-title { font-size: 0.9rem; font-weight: 700; }
+    .pad-desc { font-size: 0.76rem; color: var(--ink-dim); }
 
     .info-wells {
       display: grid;
@@ -517,7 +489,6 @@
       margin-top: 12px;
     }
 
-    /* Collapsible Command Console */
     details.console-box > summary {
       list-style: none;
       cursor: pointer;
@@ -545,9 +516,7 @@
     }
 
     @media (max-width: 600px) {
-      .console-form {
-        flex-direction: column;
-      }
+      .console-form { flex-direction: column; }
     }
 
     .console-screen {
@@ -573,7 +542,6 @@
 </head>
 <body>
   <main class="deck-shell">
-    <!-- Top Header -->
     <header class="tactile-panel top-bar">
       <div class="title-group">
         <div class="badge-emblem" aria-hidden="true">🎛️</div>
@@ -588,7 +556,6 @@
       </div>
     </header>
 
-    <!-- Connection & Authentication Panel -->
     <section class="tactile-panel" aria-labelledby="authHeading">
       <div class="panel-header">
         <div>
@@ -627,9 +594,7 @@
       <div id="authFeedback" class="lcd-box" role="alert" aria-live="polite"></div>
     </section>
 
-    <!-- Location & File Manager -->
     <div class="grid-2">
-      <!-- Location Panel -->
       <section class="tactile-panel" aria-labelledby="locHeading">
         <div class="panel-header">
           <div>
@@ -670,7 +635,6 @@
         <div id="locFeedback" class="lcd-box" role="status" aria-live="polite"></div>
       </section>
 
-      <!-- File Manager Panel -->
       <section class="tactile-panel" aria-labelledby="filesHeading">
         <div class="panel-header">
           <div>
@@ -691,7 +655,6 @@
       </section>
     </div>
 
-    <!-- Quick Actions -->
     <section class="tactile-panel" aria-labelledby="actionsHeading">
       <div class="panel-header">
         <div>
@@ -709,7 +672,6 @@
       </div>
     </section>
 
-    <!-- Collapsible Advanced Command Console -->
     <section class="tactile-panel" aria-label="Advanced Command Console">
       <details id="advancedConsole" class="console-box">
         <summary>

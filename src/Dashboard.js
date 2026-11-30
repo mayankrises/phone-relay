@@ -2,72 +2,14 @@
   'use strict';
 
   const QUICK_ACTIONS = [
-    {
-      id: 'info',
-      label: 'Device Information',
-      command: 'info',
-      icon: 'ℹ️',
-      desc: 'Read device specs and status',
-      gated: false
-    },
-    {
-      id: 'photo',
-      label: 'Capture Rear Photo',
-      command: 'photo',
-      icon: '📷',
-      desc: 'Snap photo with rear camera',
-      gated: false
-    },
-    {
-      id: 'photo-front',
-      label: 'Capture Front Photo',
-      command: 'photo/front',
-      icon: '🤳',
-      desc: 'Snap photo with front camera',
-      gated: false
-    },
-    {
-      id: 'video-start',
-      label: 'Start Video Recording',
-      command: 'video/start',
-      icon: '🎥',
-      desc: 'Start video capture on phone',
-      keyClass: 'rec-start',
-      gated: false
-    },
-    {
-      id: 'video-stop',
-      label: 'Stop Video Recording',
-      command: 'video/stop',
-      icon: '⏹️',
-      desc: 'Stop video capture on phone',
-      keyClass: 'rec-stop',
-      gated: false
-    },
-    {
-      id: 'location',
-      label: 'Get Location',
-      command: 'location',
-      icon: '📍',
-      desc: 'Retrieve GPS coordinates & Maps link',
-      gated: false
-    },
-    {
-      id: 'files',
-      label: 'Show All Files',
-      command: 'files',
-      icon: '🗂️',
-      desc: 'List files stored on device',
-      gated: false
-    },
-    {
-      id: 'ping',
-      label: 'Ping Device',
-      command: 'ping',
-      icon: '📡',
-      desc: 'Gated until Android handler is verified',
-      gated: true
-    }
+    { id: 'info', label: 'Device Information', command: 'info', icon: 'ℹ️', desc: 'Read device specs and status', gated: false },
+    { id: 'photo', label: 'Capture Rear Photo', command: 'photo', icon: '📷', desc: 'Snap photo with rear camera', gated: false },
+    { id: 'photo-front', label: 'Capture Front Photo', command: 'photo/front', icon: '🤳', desc: 'Snap photo with front camera', gated: false },
+    { id: 'video-start', label: 'Start Video Recording', command: 'video/start', icon: '🎥', desc: 'Start video capture on phone', keyClass: 'rec-start', gated: false },
+    { id: 'video-stop', label: 'Stop Video Recording', command: 'video/stop', icon: '⏹️', desc: 'Stop video capture on phone', keyClass: 'rec-stop', gated: false },
+    { id: 'location', label: 'Get Location', command: 'location', icon: '📍', desc: 'Retrieve GPS coordinates & Maps link', gated: false },
+    { id: 'files', label: 'Show All Files', command: 'files', icon: '🗂️', desc: 'List files stored on device', gated: false },
+    { id: 'ping', label: 'Ping Device', command: 'ping', icon: '📡', desc: 'Gated until Android handler is verified', gated: true }
   ];
 
   const VERIFIED_COMMANDS = new Set([
@@ -80,15 +22,18 @@
     'files'
   ]);
 
+  const RESPONSE_TIMEOUT_MS = 20000;
+
   class RelayDeck {
     constructor() {
       this.ws = null;
       this.authenticated = false;
       this.connecting = false;
-      this.pendingAction = null; // 'location' | 'files' | 'info' | 'download' | command string
+      this.pendingAction = null;
       this.pendingDownloadFile = null;
+      this.pendingTimer = null;
       this.files = [];
-      this.downloadStates = new Map(); // filename -> { status: 'loading' | 'ready' | 'error', url?: string, msg?: string }
+      this.downloadStates = new Map();
 
       this.bindElements();
       this.renderQuickActions();
@@ -151,13 +96,8 @@
         this.disconnect('Disconnected from relay.');
       });
 
-      this.getLocationBtn.addEventListener('click', () => {
-        this.requestLocation();
-      });
-
-      this.showFilesBtn.addEventListener('click', () => {
-        this.requestFiles();
-      });
+      this.getLocationBtn.addEventListener('click', () => this.requestLocation());
+      this.showFilesBtn.addEventListener('click', () => this.requestFiles());
 
       this.fileListHost.addEventListener('click', (e) => {
         const btn = e.target.closest('button[data-file]');
@@ -169,9 +109,7 @@
       this.quickActionsHost.addEventListener('click', (e) => {
         const btn = e.target.closest('button[data-cmd]');
         if (!btn) return;
-        const cmd = btn.getAttribute('data-cmd');
-        const id = btn.getAttribute('data-id');
-        this.handleQuickAction(id, cmd);
+        this.handleQuickAction(btn.getAttribute('data-id'), btn.getAttribute('data-cmd'));
       });
 
       this.consoleForm.addEventListener('submit', (e) => {
@@ -186,8 +124,44 @@
 
     getDashWsUrl() {
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      // Matches server.js: verifyClient checks pathname === '/dash'
       return `${proto}//${window.location.host}/dash`;
+    }
+
+    clearPendingTimer() {
+      if (this.pendingTimer) {
+        clearTimeout(this.pendingTimer);
+        this.pendingTimer = null;
+      }
+    }
+
+    clearPendingState() {
+      this.clearPendingTimer();
+      this.pendingAction = null;
+      this.pendingDownloadFile = null;
+      this.resetBusyLabels();
+      this.updateControls();
+    }
+
+    armPendingTimer(actionType, filename = null) {
+      this.clearPendingTimer();
+      this.pendingTimer = setTimeout(() => {
+        if (this.pendingAction !== actionType && (!filename || this.pendingDownloadFile !== filename)) {
+          return;
+        }
+        const msg = 'No response received from device within timeout.';
+        if (actionType === 'location') {
+          this.setLcd(this.locFeedback, 'err', msg);
+        } else if (actionType === 'files') {
+          this.setLcd(this.fileFeedback, 'err', msg);
+        } else if (filename) {
+          this.downloadStates.set(filename, { status: 'error', msg: 'Timeout' });
+          this.setLcd(this.fileFeedback, 'err', `${filename}: ${msg}`);
+        } else {
+          this.setLcd(this.actionFeedback, 'err', msg);
+        }
+        this.logLine('line-err', `[timeout] ${actionType}${filename ? ` (${filename})` : ''}`);
+        this.clearPendingState();
+      }, RESPONSE_TIMEOUT_MS);
     }
 
     connect() {
@@ -226,7 +200,6 @@
 
       socket.addEventListener('open', () => {
         if (this.ws !== socket) return;
-        // Matches server.js: expects { type: 'auth', password }
         socket.send(JSON.stringify({ type: 'auth', password }));
         this.passwordInput.value = '';
         this.logLine('line-sys', '[auth] Sent credentials over /dash');
@@ -243,9 +216,7 @@
         this.ws = null;
         this.connecting = false;
         this.authenticated = false;
-        this.pendingAction = null;
-        this.pendingDownloadFile = null;
-        this.resetBusyLabels();
+        this.clearPendingState();
 
         if (!wasAuth) {
           this.setLed('error', 'Auth Failed');
@@ -271,9 +242,7 @@
       }
       this.connecting = false;
       this.authenticated = false;
-      this.pendingAction = null;
-      this.pendingDownloadFile = null;
-      this.resetBusyLabels();
+      this.clearPendingState();
       this.setLed('disconnected', 'Disconnected');
       this.setLcd(this.authFeedback, 'info', reason);
       this.updateControls();
@@ -340,12 +309,12 @@
       const trimmedCmd = String(command).trim();
       if (!trimmedCmd) return false;
 
-      // Matches server.js: expects { targetDeviceId, command }
       this.ws.send(JSON.stringify({ targetDeviceId, command: trimmedCmd }));
       this.logLine('line-out', `> [${targetDeviceId}] ${trimmedCmd}`);
 
       if (meta.action) {
         this.pendingAction = meta.action;
+        this.armPendingTimer(meta.action, meta.filename || null);
       }
       this.updateControls();
       return true;
@@ -356,29 +325,68 @@
       this.setLcd(this.locFeedback, 'info', 'Requesting location from device…');
       this.getLocationBtn.textContent = 'Locating…';
       if (!this.sendPhoneCommand('location', { action: 'location' })) {
-        this.getLocationBtn.textContent = 'Get Location';
+        this.clearPendingState();
         this.setLcd(this.locFeedback, 'err', 'Check connection and Target Device ID.');
       }
     }
 
+    extractCoordinates(input) {
+      if (!input) return null;
+
+      if (typeof input === 'object') {
+        const unwrap = input.location || input.coords || input.coordinate || input.gps || input.data || input;
+        const src = typeof unwrap === 'object' && unwrap !== null ? unwrap : input;
+
+        const lat = Number(src.latitude ?? src.lat ?? src.y ?? input.latitude ?? input.lat);
+        const lng = Number(src.longitude ?? src.lng ?? src.lon ?? src.long ?? src.x ?? input.longitude ?? input.lng ?? input.lon);
+        const mapsUrl = typeof src.maps_url === 'string'
+          ? src.maps_url
+          : (typeof input.maps_url === 'string' ? input.maps_url : '');
+
+        if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+          return { lat, lng, mapsUrl };
+        }
+        return null;
+      }
+
+      if (typeof input === 'string') {
+        const labeledLat = input.match(/(?:lat(?:itude)?)\s*[:=]\s*(-?\d+(?:\.\d+)?)/i);
+        const labeledLng = input.match(/(?:l(?:o|on|ng|ongitude))\s*[:=]\s*(-?\d+(?:\.\d+)?)/i);
+        if (labeledLat && labeledLng) {
+          const lat = Number(labeledLat[1]);
+          const lng = Number(labeledLng[1]);
+          if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+            return { lat, lng, mapsUrl: '' };
+          }
+        }
+
+        const pair = input.match(/(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)/);
+        if (pair) {
+          const lat = Number(pair[1]);
+          const lng = Number(pair[2]);
+          if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+            return { lat, lng, mapsUrl: '' };
+          }
+        }
+      }
+
+      return null;
+    }
+
     applyLocation(payload) {
-      this.getLocationBtn.textContent = 'Get Location';
-      if (this.pendingAction === 'location') this.pendingAction = null;
+      const coords = this.extractCoordinates(payload);
+      this.clearPendingState();
 
-      const lat = Number(payload.latitude ?? payload.lat);
-      const lng = Number(payload.longitude ?? payload.lng ?? payload.lon);
-
-      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      if (!coords) {
         this.resetMapsLink();
-        this.setLcd(this.locFeedback, 'err', 'Invalid coordinates received from device.');
-        this.updateControls();
+        this.setLcd(this.locFeedback, 'err', 'Could not parse valid latitude and longitude from device response.');
         return;
       }
 
-      const candidateUrl =
-        typeof payload.maps_url === 'string' && payload.maps_url.trim()
-          ? payload.maps_url.trim()
-          : `https://www.google.com/maps?q=${encodeURIComponent(lat)},${encodeURIComponent(lng)}`;
+      const { lat, lng, mapsUrl } = coords;
+      const candidateUrl = mapsUrl && mapsUrl.trim()
+        ? mapsUrl.trim()
+        : `https://www.google.com/maps?q=${encodeURIComponent(lat)},${encodeURIComponent(lng)}`;
 
       let safeUrl = null;
       try {
@@ -417,35 +425,51 @@
       this.setLcd(this.fileFeedback, 'info', 'Requesting file list…');
       this.showFilesBtn.textContent = 'Loading…';
       if (!this.sendPhoneCommand('files', { action: 'files' })) {
-        this.showFilesBtn.textContent = 'Show All Files';
+        this.clearPendingState();
         this.setLcd(this.fileFeedback, 'err', 'Check connection and Target Device ID.');
       }
     }
 
-    applyFiles(raw) {
-      this.showFilesBtn.textContent = 'Show All Files';
-      if (this.pendingAction === 'files') this.pendingAction = null;
+    extractFileNames(raw) {
+      if (!raw) return [];
 
-      let names = [];
       if (Array.isArray(raw)) {
-        names = raw.map((x) => (typeof x === 'string' ? x : x && (x.name || x.filename))).filter(Boolean);
-      } else if (raw && Array.isArray(raw.files)) {
-        names = raw.files.map((x) => (typeof x === 'string' ? x : x && (x.name || x.filename))).filter(Boolean);
-      } else if (typeof raw === 'string') {
-        names = raw
-          .split(/\r?\n/)
-          .map((l) => l.replace(/^\s*[-*•\d.)]+\s*/, '').trim())
-          .filter((l) => l && !/^files:?$/i.test(l));
+        return raw
+          .map((x) => (typeof x === 'string' ? x : x && (x.name || x.filename || x.file)))
+          .map((s) => (typeof s === 'string' ? s.trim() : ''))
+          .filter(Boolean);
       }
 
+      if (typeof raw === 'object') {
+        const candidate = raw.files ?? raw.fileList ?? raw.items ?? raw.list ?? raw.data;
+        if (candidate && candidate !== raw) {
+          return this.extractFileNames(candidate);
+        }
+        return [];
+      }
+
+      if (typeof raw === 'string') {
+        const cleaned = raw.replace(/^\s*(files|file\s*list)\s*:\s*/i, '').trim();
+        if (!cleaned) return [];
+
+        const parts = cleaned.includes('\n') ? cleaned.split(/\r?\n/) : cleaned.split(',');
+        return parts
+          .map((line) => line.replace(/^\s*[-*•\d.)]+\s*/, '').replace(/^["']|["']$/g, '').trim())
+          .filter((line) => line && !/^(files|file\s*list):?$/i.test(line));
+      }
+
+      return [];
+    }
+
+    applyFiles(raw) {
+      const names = this.extractFileNames(raw);
       this.files = names.map((filename) => this.describeFile(filename));
-      this.renderFiles();
+      this.clearPendingState();
       this.setLcd(
         this.fileFeedback,
         'ok',
         this.files.length ? `Found ${this.files.length} file(s).` : 'No files returned.'
       );
-      this.updateControls();
     }
 
     describeFile(filename) {
@@ -483,11 +507,10 @@
       this.renderFiles();
       this.setLcd(this.fileFeedback, 'info', `Requesting upload for ${filename}…`);
 
-      const ok = this.sendPhoneCommand(cmd, { action: 'download' });
+      const ok = this.sendPhoneCommand(cmd, { action: 'download', filename });
       if (!ok) {
-        this.pendingDownloadFile = null;
         this.downloadStates.set(filename, { status: 'error', msg: 'Send failed' });
-        this.renderFiles();
+        this.clearPendingState();
       }
     }
 
@@ -500,11 +523,7 @@
       if (target) {
         this.downloadStates.set(target, { status: 'ready', url });
       }
-      if (this.pendingAction === 'download') this.pendingAction = null;
-      this.pendingDownloadFile = null;
-
-      this.renderFiles();
-      this.updateControls();
+      this.clearPendingState();
       this.setLcd(this.fileFeedback, 'ok', `Uploaded ${target || 'file'} — download link ready.`);
       return true;
     }
@@ -630,7 +649,6 @@
         return;
       }
 
-      // Server auth confirmation: { type: 'auth_result', ok: true|false }
       if (msg && msg.type === 'auth_result') {
         this.connecting = false;
         if (msg.ok) {
@@ -648,30 +666,19 @@
         return;
       }
 
-      // Server error: { type: 'error', msg: '...' }
       if (msg && msg.type === 'error') {
         const errText = msg.msg || 'Relay error';
         this.logLine('line-err', `< [error] ${errText}`);
         this.setLcd(this.actionFeedback, 'err', errText);
-        if (this.pendingAction === 'location') {
-          this.getLocationBtn.textContent = 'Get Location';
-          this.setLcd(this.locFeedback, 'err', errText);
-        }
-        if (this.pendingAction === 'files') {
-          this.showFilesBtn.textContent = 'Show All Files';
-          this.setLcd(this.fileFeedback, 'err', errText);
-        }
+        if (this.pendingAction === 'location') this.setLcd(this.locFeedback, 'err', errText);
+        if (this.pendingAction === 'files') this.setLcd(this.fileFeedback, 'err', errText);
         if (this.pendingDownloadFile) {
           this.downloadStates.set(this.pendingDownloadFile, { status: 'error', msg: errText });
-          this.pendingDownloadFile = null;
-          this.renderFiles();
         }
-        this.pendingAction = null;
-        this.updateControls();
+        this.clearPendingState();
         return;
       }
 
-      // Phone payload relayed by server: { type: 'phone_response', deviceId, data }
       if (msg && msg.type === 'phone_response') {
         if (!this.deviceIdInput.value.trim() && msg.deviceId) {
           this.deviceIdInput.value = String(msg.deviceId);
@@ -691,54 +698,56 @@
           return;
         }
 
-        // Try JSON inside stringified payload
         try {
           const inner = JSON.parse(data);
           this.handlePhonePayload(deviceId, inner);
           return;
         } catch (_) {}
 
+        if (this.pendingAction === 'location') {
+          this.applyLocation(data);
+          return;
+        }
+
         if (this.pendingAction === 'files') {
           this.applyFiles(data);
           return;
         }
 
-        if (this.pendingAction === 'location') {
-          const m = data.match(/(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)/);
-          if (m) {
-            this.applyLocation({ latitude: Number(m[1]), longitude: Number(m[2]) });
-            return;
-          }
+        // Even if pendingAction wasn't matched, still detect obvious location or file list payloads
+        if (this.extractCoordinates(data)) {
+          this.applyLocation(data);
+          return;
         }
 
-        if (typeof this.pendingAction === 'string') this.pendingAction = null;
+        this.clearPendingState();
         this.setLcd(this.actionFeedback, 'ok', data.trim() || 'Response received');
-        this.updateControls();
         return;
       }
 
       if (data && typeof data === 'object') {
         this.logLine('line-in', `< [${deviceId}] ${this.clip(JSON.stringify(data))}`);
 
-        if ('latitude' in data && 'longitude' in data) {
+        if (this.pendingAction === 'location' || this.extractCoordinates(data)) {
           this.applyLocation(data);
           return;
         }
-        if (Array.isArray(data.files)) {
-          this.applyFiles(data.files);
-          return;
-        }
-        if (data.type === 'device_info' || data.model || data.batteryLevel !== undefined || data.osVersion) {
-          if (this.pendingAction === 'info') this.pendingAction = null;
-          this.renderDeviceInfo(data.data && typeof data.data === 'object' ? data.data : data);
-          this.setLcd(this.actionFeedback, 'ok', 'Device info updated.');
-          this.updateControls();
+
+        const extractedNames = this.extractFileNames(data);
+        if (this.pendingAction === 'files' || Array.isArray(data.files) || extractedNames.length > 0) {
+          this.applyFiles(data);
           return;
         }
 
-        if (typeof this.pendingAction === 'string') this.pendingAction = null;
+        if (data.type === 'device_info' || data.model || data.batteryLevel !== undefined || data.osVersion) {
+          this.renderDeviceInfo(data.data && typeof data.data === 'object' ? data.data : data);
+          this.clearPendingState();
+          this.setLcd(this.actionFeedback, 'ok', 'Device info updated.');
+          return;
+        }
+
+        this.clearPendingState();
         this.setLcd(this.actionFeedback, 'ok', 'Structured response received.');
-        this.updateControls();
       }
     }
 
